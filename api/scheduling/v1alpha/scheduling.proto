@@ -610,8 +610,6 @@ message Beam {
   BeamTarget target = 2;
 
   // Identifies the location of the origin of the beam (local platform).
-  // Note:  origin is currently supported in the API only and is not
-  // yet implemented.
   BeamOrigin origin = 10;
 
   // Identifies the antenna that is used to transmit and/or receive the beam.
