@@ -5,6 +5,7 @@ go 1.27.0
 require (
 	cloud.google.com/go/longrunning v0.8.0
 	github.com/bazelbuild/rules_go v0.65.0
+	github.com/cenkalti/backoff/v7 v7.0.2
 	github.com/deckarep/golang-set/v3 v3.0.0
 	github.com/fullstorydev/grpcurl v1.8.6
 	github.com/golang-jwt/jwt/v5 v5.3.0

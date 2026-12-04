@@ -177,7 +177,7 @@ func upsertInBatches(
 	for range maxConcurrency {
 		g.Go(func() error {
 			for batch := range batches {
-				err := withRetryTimeout(ctx, upsertFragmentTimeout, func(ctx context.Context) error {
+				err := withRetry(ctx, upsertFragmentTimeout, func(ctx context.Context) error {
 					_, err := nextClient().UpsertFragment(ctx, &modelpb.UpsertFragmentRequest{Fragment: batch})
 					return err
 				})

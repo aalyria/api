@@ -24,6 +24,8 @@ import (
 
 	"github.com/bazelbuild/rules_go/go/tools/bazel"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	nmtspb "outernetcouncil.org/nmts/v1/proto"
 )
@@ -310,5 +312,79 @@ func TestModelSync_LargeModelSpansMultipleBatches(t *testing.T) {
 	}
 	if got := env.srv.RelationshipCount(); got != numEntities-1 {
 		t.Errorf("RelationshipCount = %d, want %d", got, numEntities-1)
+	}
+}
+
+// Each injected failure adds a real wait of about 1s. retry_test.go tests the
+// retry policy.
+func TestModelSync_RetriesTransientUpsertFailure(t *testing.T) {
+	t.Parallel()
+
+	env := setupSyncTestEnv(t)
+	env.srv.FailNextUpserts(codes.Unavailable, 1)
+
+	env.writeEntityFile(t, "platforms.txtpb", `
+entity { id: "platform-1" ek_platform {} }
+entity { id: "platform-2" ek_platform {} }
+`)
+
+	if err := newTestApp().Run(env.syncArgs()); err != nil {
+		t.Fatalf("sync failed: %v", err)
+	}
+
+	if got := env.srv.EntityCount(); got != 2 {
+		t.Errorf("EntityCount = %d, want 2", got)
+	}
+	if got := env.srv.UpsertCalls(); got != 2 {
+		t.Errorf("UpsertCalls = %d, want 2", got)
+	}
+}
+
+func TestModelSync_DoesNotRetryPermanentFailures(t *testing.T) {
+	t.Parallel()
+
+	env := setupSyncTestEnv(t)
+	env.srv.FailNextUpserts(codes.PermissionDenied, 1)
+
+	env.writeEntityFile(t, "platforms.txtpb", `
+entity { id: "platform-1" ek_platform {} }
+`)
+
+	err := newTestApp().Run(env.syncArgs())
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("sync error = %v, want code PermissionDenied", err)
+	}
+	if got := env.srv.UpsertCalls(); got != 1 {
+		t.Errorf("UpsertCalls = %d, want 1", got)
+	}
+}
+
+func TestModelSync_DeleteMode_ToleratesLostDeleteRelationshipResponse(t *testing.T) {
+	t.Parallel()
+
+	env := setupSyncTestEnv(t)
+
+	env.srv.Seed(
+		[]*nmtspb.Entity{
+			{Id: "platform-1"},
+			{Id: "platform-2"},
+		},
+		[]*nmtspb.Relationship{
+			{A: "platform-1", Z: "platform-2", Kind: nmtspb.RK_RK_CONTAINS},
+		},
+	)
+	env.srv.LoseNextDeleteRelationshipResponses(1)
+
+	env.writeEntityFile(t, "platforms.txtpb", `
+entity { id: "platform-1" ek_platform {} }
+entity { id: "platform-2" ek_platform {} }
+`)
+
+	if err := newTestApp().Run(env.syncArgs("--delete")); err != nil {
+		t.Fatalf("sync failed: %v", err)
+	}
+
+	if got := env.srv.RelationshipCount(); got != 0 {
+		t.Errorf("RelationshipCount = %d, want 0", got)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/grpc/codes"
 
 	er "outernetcouncil.org/nmts/v1/lib/entityrelationship"
 )
@@ -51,6 +52,25 @@ relationship { a: "platform-1" z: "port-1" kind: RK_CONTAINS }
 	want := []upsertBatch{{entities: 2, relationships: 1}}
 	if diff := cmp.Diff(want, env.srv.UpsertBatches(), cmp.AllowUnexported(upsertBatch{})); diff != "" {
 		t.Errorf("UpsertBatches mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestModelUpsertFragment_RetriesTransientUpsertFailure(t *testing.T) {
+	t.Parallel()
+
+	env := setupSyncTestEnv(t)
+	env.srv.FailNextUpserts(codes.Unavailable, 1)
+	env.writeEntityFile(t, "fragment.txtpb", `entity { id: "platform-1" ek_platform {} }`)
+
+	if err := newTestApp().Run(env.upsertFragmentArgs("fragment.txtpb")); err != nil {
+		t.Fatalf("upsert-fragment failed: %v", err)
+	}
+
+	if got := env.srv.EntityCount(); got != 1 {
+		t.Errorf("EntityCount = %d, want 1", got)
+	}
+	if got := env.srv.UpsertCalls(); got != 2 {
+		t.Errorf("UpsertCalls = %d, want 2", got)
 	}
 }
 

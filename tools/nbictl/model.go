@@ -51,11 +51,6 @@ const upsertFragmentTimeout = 90 * time.Second
 // carry up to the server's maximum page size worth of entities.
 const listPageTimeout = 10 * time.Minute
 
-// listMaxRetryAttempts applies to walkEntityPages and walkRelationshipPages, this
-// dictates how many times a query for a specific page from storage can be retried
-// before the query is aborted.
-const listMaxRetryAttempts = 3
-
 // normalizeOmniFragment collapses an OmniFragment, which permissively accepts
 // both the singular (`entity`/`relationship`) and pluralized
 // (`entities`/`relationships`) field spellings, into a single normalized native
@@ -320,7 +315,7 @@ func ModelUpsertFragment(appCtx *cli.Context) error {
 		upsertPool := pool.New().WithErrors().WithMaxGoroutines(maxConcurrency)
 		for _, batch := range batches {
 			upsertPool.Go(func() error {
-				err := withRetryTimeout(appCtx.Context, upsertFragmentTimeout, func(ctx context.Context) error {
+				err := withRetry(appCtx.Context, upsertFragmentTimeout, func(ctx context.Context) error {
 					_, err := nextClient().UpsertFragment(ctx, &modelpb.UpsertFragmentRequest{Fragment: batch})
 					return err
 				})
@@ -412,7 +407,7 @@ func walkEntityPages(ctx context.Context, client modelpb.ModelClient, pageSize i
 		logf("Querying page number %d\n", pageNumber)
 		var resp *modelpb.ListEntitiesResponse
 		pageStart := time.Now()
-		err := withRetryAttempts(ctx, listMaxRetryAttempts+1, defaultRetryBackoff, listPageTimeout,
+		err := withRetry(ctx, listPageTimeout,
 			func(ctx context.Context) error {
 				var err error
 				resp, err = client.ListEntities(ctx, request)
@@ -470,7 +465,7 @@ func walkRelationshipPages(ctx context.Context, client modelpb.ModelClient, filt
 		logf("Querying page number %d\n", pageNumber)
 		var resp *modelpb.ListRelationshipsResponse
 		pageStart := time.Now()
-		err := withRetryAttempts(ctx, listMaxRetryAttempts+1, defaultRetryBackoff, listPageTimeout,
+		err := withRetry(ctx, listPageTimeout,
 			func(ctx context.Context) error {
 				var err error
 				resp, err = client.ListRelationships(ctx, request)
@@ -765,7 +760,7 @@ func ModelDeleteAll(appCtx *cli.Context) error {
 		}
 		var err error
 		if !dryRunMode {
-			err = withRetry(appCtx.Context, func(ctx context.Context) error {
+			err = withRetry(appCtx.Context, defaultRPCTimeout, func(ctx context.Context) error {
 				_, err := nextClient().DeleteEntity(ctx, &modelpb.DeleteEntityRequest{
 					EntityId: id,
 				})
@@ -811,7 +806,7 @@ func ModelDeleteAll(appCtx *cli.Context) error {
 			}
 			var err error
 			if !dryRunMode {
-				err = withRetry(appCtx.Context, func(ctx context.Context) error {
+				err = withRetry(appCtx.Context, defaultRPCTimeout, func(ctx context.Context) error {
 					_, err := nextClient().DeleteRelationship(ctx, &modelpb.DeleteRelationshipRequest{
 						Relationship: relationship,
 					})
@@ -1015,12 +1010,16 @@ func ModelSync(appCtx *cli.Context) error {
 			deleteRelationshipsPool.Go(func() error {
 				var err error
 				if !dryRunMode {
-					err = withRetry(appCtx.Context, func(ctx context.Context) error {
+					err = withRetry(appCtx.Context, defaultRPCTimeout, func(ctx context.Context) error {
 						_, err := nextClient().DeleteRelationship(ctx, &modelpb.DeleteRelationshipRequest{
 							Relationship: relationship.ToProto(),
 						})
 						return err
 					})
+					// A previous attempt can delete it and then lose the response.
+					if err != nil && isNotFoundError(err) {
+						err = nil
+					}
 				}
 				deleteRelsBar.Incr()
 				return err
@@ -1045,7 +1044,7 @@ func ModelSync(appCtx *cli.Context) error {
 		upsertPool.Go(func() error {
 			var err error
 			if !dryRunMode {
-				err = withRetryTimeout(appCtx.Context, upsertFragmentTimeout, func(ctx context.Context) error {
+				err = withRetry(appCtx.Context, upsertFragmentTimeout, func(ctx context.Context) error {
 					_, err := nextClient().UpsertFragment(ctx, &modelpb.UpsertFragmentRequest{Fragment: batch})
 					return err
 				})
@@ -1066,7 +1065,7 @@ func ModelSync(appCtx *cli.Context) error {
 			upsertPool.Go(func() error {
 				var err error
 				if !dryRunMode {
-					err = withRetry(appCtx.Context, func(ctx context.Context) error {
+					err = withRetry(appCtx.Context, defaultRPCTimeout, func(ctx context.Context) error {
 						_, err := nextClient().DeleteEntity(ctx, &modelpb.DeleteEntityRequest{
 							EntityId: entityID,
 						})
@@ -1098,7 +1097,7 @@ func ModelSync(appCtx *cli.Context) error {
 		addRelationshipsPool.Go(func() error {
 			var err error
 			if !dryRunMode {
-				err = withRetryTimeout(appCtx.Context, upsertFragmentTimeout, func(ctx context.Context) error {
+				err = withRetry(appCtx.Context, upsertFragmentTimeout, func(ctx context.Context) error {
 					_, err := nextClient().UpsertFragment(ctx, &modelpb.UpsertFragmentRequest{Fragment: batch})
 					return err
 				})

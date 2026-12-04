@@ -1244,7 +1244,7 @@ func createRemoteResources[T proto.Message](p *pool.ErrorPool, ctx context.Conte
 				fmt.Fprintf(w, "add resource: %s\n", key)
 			}
 			if !dryRunMode {
-				err := withRetry(ctx, func(ctx context.Context) error {
+				err := withRetry(ctx, defaultRPCTimeout, func(ctx context.Context) error {
 					return createFn(ctx, localResources[key])
 				})
 				if err != nil {
@@ -1276,7 +1276,7 @@ func updateRemoteResources[T proto.Message](
 				fmt.Fprintf(w, "update resource: %s\n", key)
 			}
 			if !dryRunMode {
-				err := withRetry(ctx, func(ctx context.Context) error {
+				err := withRetry(ctx, defaultRPCTimeout, func(ctx context.Context) error {
 					return updateFn(ctx, localResources[key])
 				})
 				if err != nil {
@@ -1296,7 +1296,7 @@ func deleteRemoteResources(p *pool.ErrorPool, ctx context.Context, resourceIDs [
 				fmt.Fprintf(w, "delete resource: %s\n", key)
 			}
 			if !dryRunMode {
-				err := withRetry(ctx, func(ctx context.Context) error {
+				err := withRetry(ctx, defaultRPCTimeout, func(ctx context.Context) error {
 					return deleteFn(ctx, key)
 				})
 				if err != nil && !isNotFoundError(err) {

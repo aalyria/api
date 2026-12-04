@@ -63,6 +63,14 @@ type InMemoryModelServer struct {
 	// failListAfterPages, when positive, makes each List RPC fail once it has
 	// served that many pages.
 	failListAfterPages int
+	// failUpserts is the number of next UpsertFragment requests that fail
+	// with failUpsertsCode.
+	failUpserts     int
+	failUpsertsCode codes.Code
+	// loseDeleteRelationshipResponses is the number of next
+	// DeleteRelationship requests that delete and then return Unavailable.
+	loseDeleteRelationshipResponses int
+	upsertCalls                     int
 }
 
 // fakeDefaultPageSize matches the page the real ModelFE serves when a request
@@ -200,6 +208,10 @@ func (s *InMemoryModelServer) DeleteRelationship(_ context.Context, req *modelpb
 	}
 
 	delete(s.relationships, key)
+	if s.loseDeleteRelationshipResponses > 0 {
+		s.loseDeleteRelationshipResponses--
+		return nil, status.Errorf(codes.Unavailable, "injected lost response")
+	}
 	return &emptypb.Empty{}, nil
 }
 
@@ -230,6 +242,30 @@ func (s *InMemoryModelServer) FailListAfterPages(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failListAfterPages = n
+}
+
+// FailNextUpserts makes the next n UpsertFragment requests fail with code.
+func (s *InMemoryModelServer) FailNextUpserts(code codes.Code, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failUpsertsCode = code
+	s.failUpserts = n
+}
+
+// LoseNextDeleteRelationshipResponses makes the next n DeleteRelationship
+// requests delete the relationship and then return Unavailable.
+func (s *InMemoryModelServer) LoseNextDeleteRelationshipResponses(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loseDeleteRelationshipResponses = n
+}
+
+// UpsertCalls returns the number of UpsertFragment requests, including
+// failed requests.
+func (s *InMemoryModelServer) UpsertCalls() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.upsertCalls
 }
 
 // ListPageCounts returns how many ListEntities and ListRelationships requests
@@ -316,6 +352,10 @@ func (s *InMemoryModelServer) ListRelationships(_ context.Context, req *modelpb.
 }
 
 func (s *InMemoryModelServer) UpsertFragment(_ context.Context, req *modelpb.UpsertFragmentRequest) (*modelpb.UpsertFragmentResponse, error) {
+	if err := s.injectedUpsertFailure(); err != nil {
+		return nil, err
+	}
+
 	fragment := req.GetFragment()
 	if len(fragment.GetEntity()) == 0 && len(fragment.GetRelationship()) == 0 {
 		return nil, status.Errorf(codes.InvalidArgument, "fragment has no entities or relationships")
@@ -365,6 +405,19 @@ func (s *InMemoryModelServer) UpsertFragment(_ context.Context, req *modelpb.Ups
 		relationships: len(fragment.GetRelationship()),
 	})
 	return resp, nil
+}
+
+// injectedUpsertFailure counts the request and returns the failure that
+// FailNextUpserts set, if one is left.
+func (s *InMemoryModelServer) injectedUpsertFailure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.upsertCalls++
+	if s.failUpserts <= 0 {
+		return nil
+	}
+	s.failUpserts--
+	return status.Errorf(s.failUpsertsCode, "injected failure")
 }
 
 func startInMemoryModelServer(ctx context.Context, g *errgroup.Group, listener net.Listener) (*InMemoryModelServer, error) {

@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -65,6 +66,26 @@ relationships { a: "platform-1" z: "port-2" kind: RK_CONTAINS }
 	}
 	if want := "# OK: upserted 3 entities and 2 relationships from 3 files"; !strings.Contains(app.stderr.String(), want) {
 		t.Errorf("stderr = %q, want it to contain %q", app.stderr, want)
+	}
+}
+
+func TestModelUpsertScenario_RetriesTransientUpsertFailure(t *testing.T) {
+	t.Parallel()
+
+	env := setupSyncTestEnv(t)
+	env.srv.FailNextUpserts(codes.Unavailable, 1)
+	env.writeEntityFile(t, "platform.txtpb", `entity { id: "platform-1" ek_platform {} }`)
+
+	app := newTestApp()
+	if err := app.Run(env.upsertScenarioArgs()); err != nil {
+		t.Fatalf("upsert-scenario failed: %v\nstderr:\n%s", err, app.stderr)
+	}
+
+	if got := env.srv.EntityCount(); got != 1 {
+		t.Errorf("EntityCount = %d, want 1", got)
+	}
+	if got := env.srv.UpsertCalls(); got != 2 {
+		t.Errorf("UpsertCalls = %d, want 2", got)
 	}
 }
 
