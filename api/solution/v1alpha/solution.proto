@@ -79,6 +79,20 @@ message P2pSrTePolicyCandidatePath {
 
   // Latency (one way frame delay).
   google.protobuf.Duration latency = 8;
+
+  // A content fingerprint of the stored candidate path, set by the server on
+  // every write. Two candidate paths with equal fingerprints have equal
+  // content.
+  //
+  // The fingerprint is "v1:" followed by 32 lowercase hex digits: the first
+  // 128 bits of the SHA-256 hash of the canonical binary serialization of this
+  // message with any OUTPUT_ONLY fields cleared. The canonical serialization is
+  // the standard wire format with the populated fields of each message in
+  // ascending field-number order, packed repeated scalars, and no unknown
+  // fields. A client holding the full resource can compute the same value and
+  // compare it against the stored one, for example to skip an update that
+  // would not change the stored resource.
+  string fingerprint = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message GetP2pSrTePolicyCandidatePathRequest {
@@ -185,7 +199,20 @@ message Beam {
   // Only present if beam-hopping is to be used.
   BeamHoppingPlan beam_hopping_plan = 10;
 
-  reserved 7, 8, 19 to max;
+  // A content fingerprint of the stored beam, set by the server on every
+  // write. Two beams with equal fingerprints have equal content.
+  //
+  // The fingerprint is "v1:" followed by 32 lowercase hex digits: the first
+  // 128 bits of the SHA-256 hash of the canonical binary serialization of this
+  // message with any OUTPUT_ONLY fields cleared. The canonical serialization is
+  // the standard wire format with the populated fields of each message in
+  // ascending field-number order, packed repeated scalars, and no unknown
+  // fields. A client holding the full resource can compute the same value and
+  // compare it against the stored one, for example to skip an update that
+  // would not change the stored resource.
+  string fingerprint = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  reserved 7, 8, 20 to max;
 }
 
 message BeamTarget {
