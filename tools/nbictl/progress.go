@@ -17,6 +17,7 @@ package nbictl
 import (
 	"io"
 	"os"
+	"runtime"
 	"time"
 
 	"golang.org/x/text/message"
@@ -45,10 +46,18 @@ type syncProgress struct {
 }
 
 func newSyncProgress(enabled bool) *syncProgress {
+	style := detectBarStyle(isatty.IsTerminal(os.Stderr.Fd()), runtime.GOOS, os.Getenv)
+	return newSyncProgressTo(enabled, os.Stderr, style)
+}
+
+// newSyncProgressTo returns a syncProgress that draws its bars on out in the
+// given style.
+func newSyncProgressTo(enabled bool, out io.Writer, style barStyle) *syncProgress {
 	sp := &syncProgress{enabled: enabled, printer: message.NewPrinter(message.MatchLanguage(os.Getenv("LANGUAGE"), "en"))}
 	if enabled {
 		sp.p = uiprogress.New()
-		sp.p.SetOut(os.Stderr)
+		sp.p.Width = barWidth
+		sp.p.SetOut(newBarPainter(out, style))
 	}
 	return sp
 }
