@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"aalyria.com/spacetime/agent/internal/task"
@@ -106,15 +107,28 @@ func (a *Agent) newNodeController(node *node, done func()) (*nodeController, err
 		nc.closers = append(nc.closers, enactmentConn.Close)
 
 		schedClient := schedpb.NewSchedulingClient(enactmentConn)
-		es := nc.newEnactmentService(schedClient, node.ed, nc.newToken())
+		// Every run gets a service of its own. A Reset makes the controller
+		// describe the whole schedule again under new entry IDs, so an entry or
+		// timer kept from an earlier run would be enacted a second time.
+		var current atomic.Pointer[enactmentService]
+		runEnactments := func(ctx context.Context) error {
+			es := nc.newEnactmentService(schedClient, node.ed, nc.newToken())
+			current.Store(es)
+			return es.run(ctx)
+		}
 
-		nc.services = append(nc.services, task.Task(es.run).
+		nc.services = append(nc.services, task.Task(runEnactments).
 			WithNewSpan("enactment_service").
 			WithLogField("service", "enactment").
 			WithRetries(rc).
 			WithPanicCatcher())
 
-		nc.enactmentStats = es.Stats
+		nc.enactmentStats = func() any {
+			if es := current.Load(); es != nil {
+				return es.Stats()
+			}
+			return nil
+		}
 	}
 
 	return nc, nil

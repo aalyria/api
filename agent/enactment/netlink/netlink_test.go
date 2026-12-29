@@ -732,3 +732,61 @@ func TestNetlink(t *testing.T) {
 		})
 	}
 }
+
+// TestInitForgetsRoutes checks that a driver that is initialized again installs
+// only the routes it is asked for afterwards.
+func TestInitForgetsRoutes(t *testing.T) {
+	t.Parallel()
+
+	kernelRoutes := []vnl.Route{}
+	driver := New(Config{
+		Clock:                 clockwork.NewFakeClock(),
+		RtTableID:             AGENT_TABLE_ID,
+		RtTableLookupPriority: 25200,
+		GetLinkIDByName:       func(string) (int, error) { return 7, nil },
+		RouteListFiltered: func(family int, _ *vnl.Route, _ uint64) ([]vnl.Route, error) {
+			if family != vnl.FAMILY_V4 {
+				return nil, nil
+			}
+			return slices.Clone(kernelRoutes), nil
+		},
+		RouteAdd: func(route *vnl.Route) error {
+			kernelRoutes = append(kernelRoutes, *route)
+			return nil
+		},
+		RouteDel: func(route *vnl.Route) error {
+			kernelRoutes = slices.DeleteFunc(kernelRoutes, func(r vnl.Route) bool { return r.Dst.String() == route.Dst.String() })
+			return nil
+		},
+		RuleAdd: func(*vnl.Rule) error { return nil },
+	})
+
+	// Each run installs one route through a gateway of its own.
+	for _, run := range []struct{ id, to, via string }{
+		{id: "first-run-route", to: "192.0.2.0/24", via: "198.51.100.1"},
+		{id: "second-run-route", to: "203.0.113.0/24", via: "198.51.100.2"},
+	} {
+		if err := driver.Init(t.Context()); err != nil {
+			t.Fatalf("Init before %s: %v", run.id, err)
+		}
+		err := driver.Dispatch(t.Context(), &schedpb.CreateEntryRequest{
+			Id: run.id,
+			ConfigurationChange: &schedpb.CreateEntryRequest_SetRoute{
+				SetRoute: &schedpb.SetRoute{From: "192.0.2.200/32", To: run.to, Dev: "foo", Via: run.via},
+			},
+		})
+		if err != nil {
+			t.Fatalf("Dispatch of %s: %v", run.id, err)
+		}
+	}
+
+	got := []string{}
+	for _, r := range kernelRoutes {
+		got = append(got, r.Dst.String())
+	}
+	slices.Sort(got)
+	want := []string{"198.51.100.2/32", "203.0.113.0/24"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("installed routes mismatch (-want +got):\n%s", diff)
+	}
+}

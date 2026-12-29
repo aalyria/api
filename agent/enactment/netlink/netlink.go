@@ -210,6 +210,7 @@ func (b *Driver) Init(ctx context.Context) error {
 	if err := b.flushExistingRoutesInSpacetimeTable(); err != nil {
 		return fmt.Errorf("flushExistingRoutesInSpacetimeTable: %w", err)
 	}
+	b.routes = []*installedRoute{}
 
 	for _, family := range []int{vnl.FAMILY_V4, vnl.FAMILY_V6} {
 		rule := vnl.NewRule()

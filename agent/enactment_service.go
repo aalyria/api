@@ -134,6 +134,13 @@ func (sm *scheduleManager) deleteEntry(id string) {
 	delete(sm.Entries, id)
 }
 
+// stopTimers stops the timers of all entries that have not been dispatched.
+func (sm *scheduleManager) stopTimers() {
+	for _, entry := range sm.Entries {
+		entry.timer.Stop()
+	}
+}
+
 func (sm *scheduleManager) finalizeEntries(upTo time.Time) {
 	// TODO:
 	//   for each entry:
@@ -234,6 +241,8 @@ func (es *enactmentService) schedReset() *schedpb.ResetRequest {
 }
 
 func (es *enactmentService) mainScheduleLoop(ctx context.Context) error {
+	defer es.schedMgr.stopTimers()
+
 	var nextSeqno uint64 = 1
 	pendingRequests := []*schedpb.ReceiveRequestsMessageFromController{}
 
